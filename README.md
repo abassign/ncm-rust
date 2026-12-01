@@ -1,5 +1,10 @@
 # NCM — Next-Concept Modeling, a Rust + Docker port
 
+[![ci](https://github.com/abassign/ncm-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/abassign/ncm-rust/actions/workflows/ci.yml)
+[![license: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+[![runtime: no Python](https://img.shields.io/badge/runtime-no%20Python-3fb950.svg)](#quick-start)
+[![report](https://img.shields.io/badge/report-PDF-b31b1b.svg)](docs/paper/ncm-rust.pdf)
+
 A **pure-Rust** (CPU, inference-only) re-implementation of
 [HazyResearch/ncm](https://github.com/HazyResearch/ncm) and of the
 **TinyStories** and **Sudoku** checkpoints released on Hugging Face, with
