@@ -24,3 +24,5 @@ docs/paper/*.toc
 
 # private draft (email to the authors) — keep it local
 docs/email-draft.md
+docs/email.eml
+docs/email.txt
