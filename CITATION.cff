@@ -1,0 +1,61 @@
+cff-version: 1.2.0
+message: "Dual-licensed under MIT OR Apache-2.0. If you use this software, please cite the NCM paper and this repository."
+title: "NCM-Rust: a verified Python-free inference engine for Next-Concept Modeling"
+abstract: >-
+  Independent Rust re-implementation of the inference path of Next-Concept
+  Modeling (multiscale residual-VQ codec + coarse-to-fine generator), with
+  token-for-token numerical parity against the reference PyTorch implementation,
+  reproducibility of the published Sudoku accuracy, and a CPU profile 2.3x the
+  PyTorch wall-clock on the batched evaluation.
+type: software
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-12-01"
+repository-code: "https://github.com/abassign/ncm-rust"
+keywords:
+  - rust
+  - inference
+  - no-python
+  - transformer
+  - vq-vae
+  - coarse-to-fine
+authors:
+  - family-names: "Bassignana"
+    given-names: "Adriano"
+    website: "https://github.com/abassign"
+references:
+  - type: article
+    title: "Next-Concept Modeling: Fast, Parallel Coarse-to-Fine Text Generation"
+    authors:
+      - family-names: Kumbong
+        given-names: Hermann
+      - family-names: Khare
+        given-names: Ishan S.
+      - family-names: Mlauzi
+        given-names: Iddah
+      - family-names: Woen
+        given-names: Andrew
+      - family-names: Ding
+        given-names: Charles
+      - family-names: Buchanan
+        given-names: E. Kelly
+      - family-names: Arora
+        given-names: Simran
+      - family-names: Mirhoseini
+        given-names: Azalia
+      - family-names: Re
+        given-names: Christopher
+    year: 2026
+    eprint: 2610.14162
+    archive-prefix: arXiv
+    primary-class: cs.CL
+    url: "https://arxiv.org/abs/2610.14162"
+  - type: software
+    title: "NCM: reference implementation and released checkpoints"
+    authors:
+      - family-names: Kumbong
+        given-names: Hermann
+    year: 2026
+    license: MIT
+    url: "https://github.com/HazyResearch/ncm"
+    repository-code: "https://github.com/HazyResearch/ncm"

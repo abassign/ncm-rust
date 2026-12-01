@@ -1,0 +1,14 @@
+# Sudoku (medium) — conditional checkpoint: prompt = board, output = solution.
+model_config: ../../artifacts/sudoku/medium/config.yaml
+checkpoint_dir: artifacts/sudoku/medium
+
+samples: 1
+batch_size: 1
+seed: 7
+
+generation:
+  temperature: 0.0      # greedy: deterministic
+  top_k: 0
+  top_p: 1.0
+  soft_decisions: true  # as in the paper's eval configs
+  soft_temperature: 4.0

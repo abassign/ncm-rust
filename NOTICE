@@ -1,0 +1,27 @@
+NCM — Rust inference engine for Next-Concept Modeling
+https://github.com/abassign/ncm-rust
+Copyright 2026 Adriano Bassignana
+
+This project is dual-licensed under the MIT License (LICENSE-MIT) or the Apache
+License, Version 2.0 (LICENSE-APACHE), at your option.
+
+This product is an independent, unofficial re-implementation (a port to Rust) of
+Next-Concept Modeling, and is not affiliated with or endorsed by Stanford
+University, HazyResearch, or the authors of the original work.
+
+It includes and/or derives from:
+
+  NCM — Next-Concept Modeling: Fast, Parallel Coarse-to-Fine Text Generation
+  Copyright (c) 2025 hermann kumbong
+  https://github.com/HazyResearch/ncm
+  Licensed under the MIT License (see LICENSES/MIT-upstream.txt).
+  A verbatim copy of the upstream Python implementation is vendored under
+  tools/upstream/ for use as the reference oracle in the numerical parity tests.
+
+Model weights and datasets are not distributed with this repository. They are
+downloaded from the Hugging Face Hub (hazyresearch/ncm-checkpoints and
+hazyresearch/ncm-datasets), both released under the MIT License, by
+scripts/fetch-models.sh.
+
+Third-party Rust dependencies are used under their own licenses; see
+`cargo deny` / `cargo metadata` or the crates.io pages of each crate.

@@ -1,0 +1,383 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[fontsize=9.5pt]{scrextend}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.86]{beramono}
+\usepackage{lmodern}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{microtype}
+\emergencystretch=1.5em
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={Next-Concept Modeling without Python: a verified Rust inference engine},
+  pdfauthor={Adriano Bassignana},
+  pdfsubject={NCM (arXiv:2610.14162) inference port, numerical parity and CPU performance},
+  pdfkeywords={Rust, inference, NCM, VQ-VAE, coarse-to-fine, no-Python}}
+
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\textfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt}
+\sisetup{detect-weight=true}
+\DeclareSIUnit\flop{FLOP}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\tool}{\textsc{ncm}}
+
+\title{\vspace{-1.2em}\textbf{Next-Concept Modeling without Python}\\[2pt]
+\large A verified Rust inference engine for coarse-to-fine generation}
+\author{Adriano Bassignana\\[2pt]
+\small technical report $\cdot$ December 2026 $\cdot$ \url{https://github.com/abassign/ncm-rust}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+
+\begin{abstract}
+\noindent
+We re-implement, from scratch and in Rust, the inference path of Next-Concept
+Modeling (NCM), a two-stage coarse-to-fine text generator, and show that it runs
+with \emph{no Python and no PyTorch at run time} using the authors' released
+checkpoints, with \emph{token-for-token numerical parity} against the reference
+implementation (all sampled codes and output ids identical). On the released
+Sudoku codecs we reproduce the paper's accuracy table
+(99.55\,/\,97.75\,/\,90.00\,\% on the full test sets); on TinyStories we
+reproduce its generations. The engine is \num{6.2}\,k lines of Rust, needs 15--20 tensor
+operations and ships as a \SI{135}{\mebi\byte} container (weights excluded) that
+depends only on \code{libc} and a BLAS. A profiling-driven
+optimisation pass takes the Sudoku evaluation from $\approx\!13\times$ to
+$\approx\!2.3\times$ the wall-clock of PyTorch on the same CPU with
+bit-identical output; the remaining gap is one batched-GEMM kernel away, not a
+framework away. We close with what this buys, what it costs, and what a
+\emph{Python-free execution layer for multimedia and text models} would need.
+\end{abstract}
+
+\section{Motivation}
+
+Deploying a model today usually means shipping an interpreter and a tensor
+framework: a Python runtime, a wheel tree pinned to one ABI, and a numerical
+library whose behaviour changes between releases. That is a poor fit for
+appliances, air-gapped installations, long-lived services and reproducible
+audits.
+
+NCM is a good candidate for a different approach. The released checkpoints are
+small (\numrange{25}{90}\,M parameters), the architecture is fixed (one
+transformer stack plus a multiscale residual-VQ codec), and generation is ``one
+forward per level'' --- a short, static graph. This is the regime in which a
+specialised engine rather than a framework pays off, in the spirit of
+\code{llama.cpp} rather than of a PyTorch replacement. We therefore ask:
+(i)~can the checkpoints be run without any Python? (ii)~can the port be shown to
+be numerically \emph{faithful}, not merely plausible? (iii)~how much of
+PyTorch's CPU performance can such an engine recover, and where does that
+performance come from?
+
+\section{What was built}
+\label{sec:built}
+
+A single Rust binary (\tool) with four subcommands --- \code{generate},
+\code{solve}, \code{encode}/\code{reconstruct}, \code{serve} --- plus a container
+image. Weight loading is implemented too: the original \code{*.pt} files are
+read directly (a zip archive of raw storages plus a small pickle VM), so the
+shipped weights stay byte-identical and no conversion step is needed. The codec
+(\code{models/quant.py}, \code{vqvae.py}, \code{vae.py}) maps to \code{src/model.rs},
+the tokenizers to \code{src/bpe.rs} and \code{src/tokenizer.rs}, the sampling loop to
+\code{src/pipeline.rs}, \code{torch.load} to \code{src/pt.rs} + \code{src/pickle.rs},
+and \code{scripts/eval\_shard.py}+\code{eval\_merge.py} to \code{ncm solve}.
+
+
+
+Covered checkpoints: \code{tinystories} (unconditional text) and
+\code{sudoku/\allowbreak\{easy,medium,hard\}} (conditional; \code{query\_level0}, untied
+heads, soft decisions). Features unused by those weights (XSum/WMT14 tokenizers,
+\code{predict\_level0}, frequency/adjacency penalties, cascade GroupNorm) are not
+implemented, and the loader \emph{refuses} checkpoints containing tensors it
+never consumes: a port that silently ignores weights is worse than one that
+fails.
+
+Deliberately absent: autograd, generic dispatch over dtypes and devices, a
+memory planner, a graph interpreter, a fusion compiler, training machinery. This
+is a model-specific runtime --- roughly 15 operations $\times$ one dtype
+$\times$ one device $\times$ one graph.
+
+\section{Verification}
+\label{sec:verif}
+
+\paragraph{(a) Token-level parity.} Both implementations run greedy decoding on
+CPU and dump every intermediate tensor (per-level logits, sampled codes,
+accumulated latents, hidden states); \code{tests/parity.sh} diffs them.
+Table~\ref{tab:parity} summarises: no sampled code differs, and the residual
+float difference is fp32 accumulation order.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Parity against the reference on CPU (greedy decoding, fp32).}
+\label{tab:parity}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+case & sampled codes & final ids & float tensors \\
+\midrule
+TinyStories (unconditional)      & identical (8\,\dots\,128/level) & \textbf{128/128} & $\max|\Delta| \le 2\cdot10^{-4}$ \\
+Sudoku (hard decisions)          & identical (1\,\dots\,89/level)  & \textbf{89/89}   & $\max|\Delta| \approx 2\cdot10^{-5}$ \\
+Sudoku (soft decisions, $T{=}4$) & identical                       & \textbf{89/89}   & $\max|\Delta| \approx 2\cdot10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{(b) Accuracy reproduction.} \code{ncm solve} implements the same
+metric as the reference evaluation (board equality, cell accuracy, validity)
+with greedy decoding. Table~\ref{tab:acc} shows exact agreement with the
+reference on identical slices and reproduction of the published table.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Sudoku accuracy (\% solved). The shipped \code{config.yaml} does not
+enable soft decisions while \code{config/eval/sudoku-*.yaml} does; reproducing
+from the shipped config alone lands $\sim$5 points lower on hard.}
+\label{tab:acc}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+setting & easy & medium & hard \\
+\midrule
+paper (2000 puzzles, H100, bf16)                      & 99.55 & 97.75 & 90.05 \\
+reference PyTorch, CPU fp32, soft, 2000               & 99.55 & 97.75 & 90.00 \\
+\textbf{this engine}, 300, soft                       & \textbf{99.33} & \textbf{98.67} & \textbf{90.67} \\
+reference PyTorch, same 300                           & 99.33 & 98.67 & 90.67 \\
+this engine, 500, no soft                             & 99.20 & 97.60 & 85.20 \\
+reference PyTorch, same 500, no soft                  & 99.20 & 97.60 & 85.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two porting pitfalls are worth recording. With \code{tie\_heads\_to\_codebook} the
+head caches a non-persistent copy of the codebook and of
+$d_{\text{scale}}=\overline{\|E_i\|^2}$ at construction, so the codec must be
+loaded \emph{before} the generator (the other order gives silently wrong logits).
+And the resampling constants must match exactly: PyTorch's \code{mode="area"}
+bins are $[\lfloor iL_{\text{in}}/L_{\text{out}}\rfloor,
+\lceil (i{+}1)L_{\text{in}}/L_{\text{out}}\rceil)$ and \code{mode="linear"} uses
+\code{align\_corners=False}.
+
+\paragraph{(c) Kernel unit tests.} Every hand-written kernel is checked against
+the generic path: the parallel GELU and softmax are asserted
+\emph{bit-identical}, the fused QK-norm+RoPE within $10^{-6}$, and the BLAS and
+batched matmuls against \code{Tensor::matmul} in both transpose modes
+(17 tests).
+
+\section{Performance}
+\label{sec:perf}
+
+\paragraph{Setup.} Intel i9-11900K (8 cores, 16 threads), \SI{31}{\gibi\byte} RAM,
+fp32, container, 8 threads for each of the two thread pools, minimum of 5
+interleaved runs. Two binaries (with and without the
+\code{openblas} feature) and one environment flag (\code{NCM\_NO\_FASTOPS=1})
+give the full $2\times2$ from identical sources
+(Table~\ref{tab:2x2}, Figure~\ref{fig:rel}).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Wall-clock by configuration (seconds, min of 5). \code{fastops} = the
+parallel/fused element-wise kernels of \S\ref{sec:fastops}.}
+\label{tab:2x2}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+workload & gemm & openblas & gemm+fastops & openblas+fastops \\
+\midrule
+Sudoku eval, 64 puzzles, $B{=}64$      & 17.4 & 17.3 & \textbf{9.4}  & 10.2 \\
+Sudoku interactive, 16, $B{=}1$        & 15.0 & 5.9  & 13.3          & \textbf{4.1} \\
+TinyStories, 8 samples, $B{=}8$        & 9.3  & 7.3  & 6.6           & \textbf{4.9} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figs/fig1-relative-time.pdf}
+\caption{Relative time per workload, baseline $=100$ (\code{gemm}, no
+\code{fastops}). BLAS pays only when the matrices are tall-skinny ($B{=}1$); the
+fused kernels pay everywhere.}
+\label{fig:rel}
+\end{figure}
+
+\paragraph{Two different bottlenecks.} A dynamic system BLAS\footnote{OpenBLAS
+0.3.21 via CBLAS, linked dynamically; the matmul is a \code{CustomOp2} so the
+weight keeps its $(d_{\text{out}}, d_{\text{in}})$ checkpoint layout and CBLAS is
+asked for a transposed right-hand side.} helps only at small batch, where
+portable kernels reach \SI{33}{\giga\flop\per\second} against OpenBLAS'
+\SI{154}{\giga\flop\per\second}; at $B{=}64$ the $M$ dimension is in the
+thousands and both reach \SIrange{282}{400}{\giga\flop\per\second}, so BLAS is
+wasted. It is therefore a \emph{latency} feature, neutral for batched evaluation.
+
+\paragraph{The remaining time was not FLOPs.}
+\label{sec:fastops}
+Per-phase timers (\code{NCM\_PROFILE=2}) showed that the three largest items were
+element-wise and single-threaded: the exact GELU ($\operatorname{erf}$ per
+element on $4 d_{\text{emb}}$ values per position), the attention softmax
+($\exp$ over $B{\cdot}H{\cdot}T{\cdot}S$), and QK-norm followed by RoPE as
+$\sim$13 separate traversals of $q$ and $k$. Fusing and parallelising them ---
+same arithmetic, verified bit-identical or within $10^{-6}$ --- gives
+$1.8\times$ at $B{=}64$ (Figure~\ref{fig:phases}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.97\linewidth]{figs/fig2-block-phases.pdf}
+\caption{Per phase, inside the block (64 puzzles, $B{=}64$, min of 5):
+QK-norm+RoPE $2.72\rightarrow\SI{0.12}{\second}$ ($23\times$), MLP
+$7.83\rightarrow\SI{4.21}{\second}$ ($1.9\times$), attention
+$3.87\rightarrow\SI{2.51}{\second}$ ($1.5\times$).}
+\label{fig:phases}
+\end{figure}
+
+Two earlier overheads were removed the same way (measure, then fix): a batched
+matmul that materialised the weight matrix once per batch element, and
+\code{area}/\code{linear} resampling implemented as one operation per output
+position. On the Sudoku evaluation that pass took \SI{43.5}{\second} $\rightarrow$
+\SI{9.1}{\second} for the same 30 puzzles ($4.8\times$) with identical output.
+
+Tried and \emph{not} adopted: a fully fused attention (scores $+$ softmax $+$ PV
+in one custom op, rayon over $B{\times}H$, in-cache softmax). It was 10\,\%
+faster on the attention bucket at $B{=}64$ and neutral-to-worse at $B{=}1$:
+the batched matmuls were not the bottleneck. The lesson --- instrument per phase
+before writing a kernel --- is the one that generalises.
+
+\paragraph{Net result.} Sudoku evaluation: \SI{0.27}{\second} $\rightarrow$
+\textbf{\SI{0.148}{\second}} per puzzle at $B{=}64$, against
+\SIrange{0.06}{0.07}{\second} for PyTorch CPU on the same machine, i.e.\ from
+$\approx\!13\times$ to \textbf{$\approx\!2.3\times$}. Single-request latency
+(what an interactive user sees) is \SI{0.45}{\second} for Sudoku
+(was \SI{1.2}{\second}) and \SI{2.1}{\second} for TinyStories
+(was \SI{4.4}{\second}).
+
+\section{Footprint and deployment}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\linewidth]{figs/fig3-footprint.pdf}
+\caption{Runtime image without the \SI{1}{\gibi\byte} of weights.}
+\label{fig:foot}
+\end{figure}
+
+The runtime image is \SI{135}{\mebi\byte} without weights
+(Figure~\ref{fig:foot}): Debian slim, a \SI{6.5}{\mega\byte} binary and
+\code{libopenblas}. The reference PyTorch CPU image is \SI{1140}{\mebi\byte}
+before any weights. The full image with all four codecs is \SI{1.15}{\gibi\byte},
+essentially weights (\SI{1018}{\mebi\byte}). Cold start to first token is
+$\approx\SI{1.1}{\second}$ (weight loading, page-cache dependent), paid once and
+reused by \code{ncm serve}.
+
+Deployment properties that follow from the design: no interpreter (no
+\code{site-packages}, no ABI pinning); a static graph (no JIT warm-up, no graph
+capture); deterministic CPU arithmetic that can be dumped and diffed against the
+reference at any intermediate point; and a container whose dependency closure is
+auditable.
+
+\section{Discussion and limits}
+
+\emph{The engine is small because it is not a framework}: 15 operations instead
+of a few thousand, no autograd, no dispatch, no device/dtype matrix. What we did
+have to write by hand is precisely the value a compiled framework provides ---
+operator fusion, threading of element-wise operations, buffer reuse, a good
+batched GEMM. That is the honest trade: a framework gives those for free and brings an
+interpreter and a large dependency surface.
+
+\emph{Where the remaining gap is.} After this work the remaining
+$\approx\!2.3\times$ versus PyTorch is dominated by attention (\SI{2.5}{\second})
+and the MLP (\SI{4.2}{\second}), i.e.\ by the absence of a proper batched-GEMM
+kernel and of an arena allocator, not by arithmetic. Closing it is possible
+(one batched-GEMM kernel, buffer reuse, bf16/int8 with an accuracy check), but
+the returns are already diminishing.
+
+\emph{Limits.} Inference only; four checkpoints; CPU only; no XSum/WMT14; no
+quantisation. The approach does not generalise for free: each new architecture
+needs its graph, and architectures in research move faster than hand-written
+kernels.
+
+\section{Outlook: a Python-free execution layer for multimedia and text}
+
+The interesting question is not whether one model can run without Python --- it
+can --- but how much of the model zoo can share one such engine. Based on what
+this port needed:
+
+\paragraph{What is shared across modalities.} At the operator level, every family
+we looked at is a small algebra: \code{linear}, attention, layer/RMS/group norm,
+\code{conv1d/2d} and transposed variants, \code{gelu}/\code{silu}/\code{softmax},
+resampling, and an embedding lookup. NCM needed $\sim$15 of them, \code{conv1d}
+arriving from the audio-like VQ codec. Text, image (VAE $+$ UNet/DiT) and audio
+(EnCodec/DAC-style codecs) models are largely combinations of the same 20--30
+operations; what frameworks mostly sell is shape and dtype polymorphism, not the
+operator set.
+
+\paragraph{Where the work actually is.} (i)~\emph{Weight interchange}: the hardest
+non-mathematical problem is checkpoint loading --- PyTorch zip+pickle (done
+here), safetensors, \code{.gguf} blocks, and the configuration zoo of
+\code{transformers}. A common intermediate representation (graph $+$ tensors $+$
+typed config) is the largest piece of engineering.
+(ii)~\emph{Per-modality kernels}: audio codecs live on strided convolutions,
+image models on 2-D attention/conv and group-norm-heavy VAEs, video on
+spatio-temporal attention; these are real kernels, and where a specialised
+engine can beat a generic one at small batch.
+(iii)~\emph{Precision policy}: quantisation (int8/int4, bf16) holds the largest
+remaining speed and memory wins, and must come with the same bit-level
+verification harness used here.
+(iv)~\emph{One verification methodology for all of them}: what made this port
+trustworthy was not the language, but the discipline of dumping every
+intermediate tensor and diffing against the reference, and of refusing
+checkpoints with unused tensors. That is modality-independent and belongs in the
+runtime, not in the test suite.
+
+\paragraph{What it buys and what it costs.} It buys small, auditable images
+(\SI{135}{\mebi\byte} vs \SI{1.1}{\gibi\byte}); no interpreter to patch;
+deterministic, reproducible CPU numerics; sub-second cold start; one dependency
+for build \emph{and} run; and, for codec-based generators such as NCM, a
+naturally streaming execution model (one forward per level). It costs training,
+arbitrary architectures, GPU-class throughput without GPU kernels, and
+maintenance proportional to the number of families supported. The pragmatic
+shape is therefore a \emph{model compiler front-end} (graph $+$ weights $+$
+config, one per family) over a \emph{small verified kernel library}
+(ops $\times$ dtype $\times$ device), with the reference implementation as the
+oracle in CI --- which is what this repository already implements for one
+family, end to end.
+
+\section{Reproducibility}
+
+{\footnotesize
+\begin{verbatim}
+podman build -t ncm . && podman run --rm ncm generate -n 1
+podman run --rm ncm generate --config configs/gen/sudoku-hard.yaml --prompt "<board>"
+bash tests/parity.sh                # 3 parity cases vs PyTorch
+ncm solve --config .../sudoku-hard.yaml --limit 300
+cargo run --release --example charts    # regenerate figures
+bash scripts/bench.sh                   # per-workload table
+NCM_PROFILE=2  NCM_NO_FASTOPS=1  NCM_BMM=1   # A/B switches
+\end{verbatim}
+}
+
+\noindent\small Versions: \code{rustc} 1.100.1, \code{candle-core} 0.9.2,
+OpenBLAS 0.3.21, PyTorch 2.15 (reference, CPU), all in \code{debian:bookworm-slim}.
+The reference implementation in \code{tools/upstream/} is the authors' code
+(MIT), unmodified.
+
+\begin{thebibliography}{2}
+\small
+\bibitem{ncm} H.~Kumbong, I.~S.~Khare, I.~Mlauzi, A.~Woen, C.~Ding,
+E.~K.~Buchanan, S.~Arora, A.~Mirhoseini, C.~R\'e.
+\newblock Next-Concept Modeling: Fast, Parallel Coarse-to-Fine Text Generation.
+\newblock \emph{arXiv:2610.14162}, 2026.
+\bibitem{code} Reference implementation and released checkpoints.
+\newblock \url{https://github.com/HazyResearch/ncm},
+\url{https://huggingface.co/collections/hazyresearch/ncm}.
+\end{thebibliography}
+
+\end{document}

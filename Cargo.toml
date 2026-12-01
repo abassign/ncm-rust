@@ -1,0 +1,33 @@
+[package]
+name = "ncm"
+version = "0.1.0"
+edition = "2021"
+description = "Next-Concept Modeling (NCM) inference in pure Rust: multiscale residual VQ tokenizer + coarse-to-fine generator"
+license = "MIT OR Apache-2.0"
+
+[features]
+# BLAS dinamico di sistema (OpenBLAS via CBLAS): vedi src/blas.rs.
+# Richiede libopenblas-dev al link e libopenblas0 a runtime.
+openblas = []
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+candle-core = { version = "0.9", default-features = false }
+candle-nn = { version = "0.9", default-features = false }
+clap = { version = "4", features = ["derive"] }
+gemm = "0.19"
+rand = "0.8"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+debug = false
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,54 @@
+services:
+  # One-shot CLI:  docker compose run --rm ncm generate -n 2
+  ncm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ncm:local
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts:/app/artifacts:ro
+      - ./outputs:/app/outputs
+    working_dir: /app
+    entrypoint: ["ncm"]
+    command: ["generate"]
+
+  # Long-running API + web UI (managed by Servers Hub as container "ncm-api"):
+  #   docker compose up -d ncm-api      ->  http://localhost:8081
+  ncm-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ncm:local
+    container_name: ncm-api
+    environment:
+      - OPENBLAS_NUM_THREADS=${NCM_THREADS:-8}
+      - RAYON_NUM_THREADS=${NCM_THREADS:-8}
+    entrypoint: ["ncm"]
+    command: ["serve", "--addr", "0.0.0.0:8080"]
+    restart: unless-stopped
+    ports:
+      - "${NCM_PORT:-8081}:8080"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts:/app/artifacts:ro
+    working_dir: /app
+
+  # Conditional model (Sudoku): grid in, solved grid out.  Port 8082.
+  ncm-sudoku:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ncm:local
+    container_name: ncm-sudoku
+    environment:
+      - OPENBLAS_NUM_THREADS=${NCM_THREADS:-8}
+      - RAYON_NUM_THREADS=${NCM_THREADS:-8}
+    entrypoint: ["ncm"]
+    command: ["serve", "--config", "configs/generation/sudoku-medium.yaml", "--addr", "0.0.0.0:8080"]
+    ports:
+      - "${NCM_SUDOKU_PORT:-8082}:8080"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts:/app/artifacts:ro
+    working_dir: /app

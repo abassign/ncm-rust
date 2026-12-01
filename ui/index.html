@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCM · TinyStories playground</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --border: #30363d;
+    --fg: #e6edf3; --muted: #8b949e; --accent: #4493f8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header { padding: 22px 24px 0; }
+  h1 { font-size: 19px; margin: 0 0 4px; font-weight: 600; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { display: grid; gap: 18px; padding: 18px 24px 48px; max-width: 1180px; }
+  @media (min-width: 900px) { main { grid-template-columns: 300px 1fr; align-items: start; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  label { display: block; font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
+          color: var(--muted); margin: 12px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  textarea {
+    width: 100%; background: #0d1117; color: var(--fg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px; resize: vertical;
+  }
+  input[type=number], input[type=text] {
+    width: 100%; background: #0d1117; color: var(--fg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 9px; font: inherit;
+  }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  button {
+    font: inherit; border-radius: 6px; cursor: pointer; border: 1px solid var(--border);
+    background: #21262d; color: var(--fg); padding: 9px 14px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0d1117; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: progress; }
+  button.small { padding: 5px 9px; font-size: 12px; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; align-items: center; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .cards { display: grid; gap: 14px; }
+  .card { white-space: pre-wrap; }
+  .card h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .text { font-size: 15px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .ids { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+         color: var(--muted); word-break: break-all; margin-top: 6px; }
+  .traj { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 10px; }
+  .traj .step { margin-top: 8px; }
+  .traj .step b { color: var(--accent); font-weight: 600; font-size: 12px; }
+  .traj .step p { margin: 2px 0 0; color: #c9d1d9; font-size: 13px; white-space: pre-wrap; }
+  pre.board { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+              font-size: 14px; line-height: 1.35; color: #c9d1d9; overflow-x: auto; }
+  .error { color: #ff7b72; }
+  .meta { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Next-Concept Modeling <span>· TinyStories (Rust port)</span></h1>
+  <div class="sub">Unconditional model: it writes 128-token English children's stories. It does not follow prompts.</div>
+</header>
+
+<main>
+  <section class="panel">
+    <form id="form" autocomplete="off">
+      <div id="promptRow" hidden>
+        <label for="prompt">Input <span class="hint" id="promptHint"></span></label>
+        <textarea id="prompt" rows="4" spellcheck="false"
+          placeholder="Sudoku board: 81 characters (1-9, and 0/. for empty cells), or 9 rows separated by |"></textarea>
+        <div class="row" style="margin-top:6px">
+          <div><button type="button" class="small" id="sampleBoard">sample board</button></div>
+          <div><button type="button" class="small" id="clearPrompt">clear</button></div>
+        </div>
+      </div>
+
+      <label for="seed">Seed</label>
+      <div class="row">
+        <div><input id="seed" type="number" value="7" min="0" step="1"></div>
+        <div style="flex:0"><button type="button" class="small" id="dice">random</button></div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="samples">Samples</label>
+          <input id="samples" type="number" value="1" min="1" max="16" step="1">
+        </div>
+        <div>
+          <label for="batch">Batch</label>
+          <input id="batch" type="number" value="1" min="1" max="16" step="1">
+        </div>
+      </div>
+
+      <label for="temperature">Temperature <span class="hint" id="tempv">0.70</span></label>
+      <input id="temperature" type="range" min="0" max="1.5" step="0.05" value="0.7" style="width:100%">
+
+      <div class="row">
+        <div>
+          <label for="topk">Top-k <span class="hint">(0 = off)</span></label>
+          <input id="topk" type="number" value="0" min="0" step="1">
+        </div>
+        <div>
+          <label for="topp">Top-p</label>
+          <input id="topp" type="number" value="1" min="0" max="1" step="0.01">
+        </div>
+      </div>
+
+      <label><input id="trajectory" type="checkbox"> show coarse-to-fine trajectory</label>
+
+      <div class="actions">
+        <button class="primary" id="go" type="submit">Generate</button>
+        <span class="meta" id="status"></span>
+      </div>
+    </form>
+    <p class="hint" style="margin:14px 0 0">
+      ~2.5&nbsp;s per story on CPU. Same seed + settings ⇒ same text.
+    </p>
+  </section>
+
+  <section class="cards" id="out"></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SAMPLE_BOARD = "9216.7.85|76....2..|5.39.27..|.523.....|......6..|8367.....|2...84.36|6.81..4..|.4..9...7";
+let INFO = null;
+
+async function loadInfo() {
+  try {
+    INFO = await (await fetch("/info")).json();
+  } catch (_) { return; }
+  const parts = [`· ${INFO.task} (Rust port)`];
+  document.querySelector("h1 span").textContent = parts.join(" ");
+  const sub = document.querySelector(".sub");
+  if (INFO.supports_prompt) {
+    sub.textContent = `Conditional model: give an input of ${INFO.prefix_len} tokens, it generates ${INFO.output_length}.`;
+    $("promptRow").hidden = false;
+    $("promptHint").textContent = `(${INFO.prefix_len} token di contesto)`;
+  } else {
+    sub.textContent = `Unconditional model: it writes ${INFO.output_length}-token stories. It does not follow prompts.`;
+  }
+}
+loadInfo();
+
+$("sampleBoard").addEventListener("click", () => { $("prompt").value = SAMPLE_BOARD; });
+$("clearPrompt").addEventListener("click", () => { $("prompt").value = ""; });
+const temp = $("temperature");
+temp.addEventListener("input", () => { $("tempv").textContent = Number(temp.value).toFixed(2); });
+$("dice").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); });
+
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+$("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = {
+    seed: Number($("seed").value),
+    samples: Number($("samples").value),
+    batch_size: Number($("batch").value),
+    temperature: Number($("temperature").value),
+    top_k: Number($("topk").value),
+    top_p: Number($("topp").value),
+    trajectory: $("trajectory").checked,
+  };
+  if (INFO && INFO.supports_prompt) {
+    const prompt = $("prompt").value.trim();
+    if (!prompt) { $("status").textContent = "an input is required"; $("go").disabled = false; return; }
+    body.prompt = prompt;
+  }
+  $("go").disabled = true;
+  $("status").textContent = "generating…";
+  const out = $("out");
+  try {
+    const res = await fetch("/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    out.innerHTML = "";
+    for (const s of data.samples) {
+      const card = document.createElement("article");
+      card.className = "panel card";
+      let traj = "";
+      if (s.trajectory) {
+        traj = '<div class="traj">' + s.trajectory.map((step) =>
+          `<div class="step"><b>Level ${step.level}/${s.trajectory.length} · ${step.codes} codes</b>` +
+          `<pre class="board">${esc(step.text) || "[empty]"}</pre></div>`).join("") + "</div>";
+      }
+      const body_html = s.board
+        ? `<pre class="board">${esc(s.board)}</pre>`
+        : `<div class="text">${esc(s.output)}</div>`;
+      card.innerHTML =
+        `<h3>Sample ${s.index} · seed ${data.seed} · T=${data.temperature} · top-k=${data.top_k} · top-p=${data.top_p}</h3>` +
+        body_html +
+        traj +
+        `<details><summary>raw token ids (${s.raw_ids.length})</summary>` +
+        `<div class="ids">${s.raw_ids.join(" ")}</div></details>`;
+      out.appendChild(card);
+    }
+    $("status").textContent = `${data.samples.length} sample(s) in ${(data.elapsed_ms / 1000).toFixed(1)} s`;
+  } catch (err) {
+    out.innerHTML = `<div class="panel card error">${esc(String(err.message || err))}</div>`;
+    $("status").textContent = "error";
+  } finally {
+    $("go").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

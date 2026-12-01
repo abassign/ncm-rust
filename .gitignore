@@ -1,0 +1,26 @@
+# build artefacts
+target/
+target-*
+.local/
+*.tar.zst
+
+# model weights / datasets (download with scripts/fetch-models.sh) — 1 GB, and
+# GitHub rejects files > 100 MB anyway
+artifacts/
+
+# generated outputs
+outputs/
+
+# parity-test dumps
+tools/_*/
+__pycache__/
+*.pyc
+
+# LaTeX intermediate files
+docs/paper/*.aux
+docs/paper/*.log
+docs/paper/*.out
+docs/paper/*.toc
+
+# private draft (email to the authors) — keep it local
+docs/email-draft.md

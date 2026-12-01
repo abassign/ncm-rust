@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: system BLAS (optional feature)
+        run: sudo apt-get update && sudo apt-get install -y libopenblas-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: format
+        run: cargo fmt --check
+
+      - name: build
+        run: cargo build --release
+
+      - name: test (no native deps)
+        run: cargo test --release
+
+      - name: test (with OpenBLAS)
+        run: cargo test --release --features openblas
+
+      - name: clippy (informational)
+        continue-on-error: true
+        run: cargo clippy --release --all-targets
+
+  # The model weights are not in the repository (~1 GB, and GitHub rejects files
+  # over 100 MB): fetch them from the Hub, then run the numerical parity suite
+  # against the reference PyTorch implementation.
+  parity:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: fetch checkpoints and test sets
+        run: bash scripts/fetch-models.sh all
+      - name: build
+        run: cargo build --release
+      - name: numerical parity vs PyTorch (CPU)
+        run: |
+          pip install --quiet --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --quiet numpy omegaconf hydra-core regex
+          bash tests/parity.sh
